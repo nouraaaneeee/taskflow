@@ -1,0 +1,21 @@
+﻿
+# --- ajouté avant migration (2026-12) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.keystore
+*.jks
+*credentials*.json
+.claude/settings.local.json
+node_modules/
+vendor/
+build/
+dist/
+.next/
+__pycache__/
+*.pyc
+*.dump
+*.sql
+!supabase/migrations/*.sql

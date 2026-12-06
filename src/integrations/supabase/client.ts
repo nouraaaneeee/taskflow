@@ -3,15 +3,37 @@ import { createClient } from '@supabase/supabase-js';
 import type { Database } from './types';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
-const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+// Utiliser la clé publishable OU la clé anon (JWT) du dashboard Supabase (Project Settings > API)
+const SUPABASE_KEY =
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+  import.meta.env.VITE_SUPABASE_ANON_KEY;
+
+if (!SUPABASE_URL || typeof SUPABASE_URL !== 'string' || !SUPABASE_URL.startsWith('http')) {
+  console.error(
+    '[Supabase] VITE_SUPABASE_URL manquant ou invalide dans .env. Exemple: https://xxxxx.supabase.co'
+  );
+}
+if (!SUPABASE_KEY || typeof SUPABASE_KEY !== 'string') {
+  console.error(
+    '[Supabase] Ajoutez VITE_SUPABASE_PUBLISHABLE_KEY ou VITE_SUPABASE_ANON_KEY dans .env (Project Settings > API dans le dashboard Supabase)'
+  );
+}
+
+/** À utiliser pour afficher un message d'erreur plus précis si la connexion échoue */
+export const isSupabaseConfigured =
+  !!SUPABASE_URL &&
+  typeof SUPABASE_URL === 'string' &&
+  SUPABASE_URL.startsWith('http') &&
+  !!SUPABASE_KEY &&
+  typeof SUPABASE_KEY === 'string';
 
 // Import the supabase client like this:
 // import { supabase } from "@/integrations/supabase/client";
 
-export const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+export const supabase = createClient<Database>(SUPABASE_URL ?? '', SUPABASE_KEY ?? '', {
   auth: {
     storage: localStorage,
     persistSession: true,
     autoRefreshToken: true,
-  }
+  },
 });

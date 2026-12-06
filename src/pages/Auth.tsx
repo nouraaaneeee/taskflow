@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
+import { isSupabaseConfigured } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -14,6 +15,13 @@ const authSchema = z.object({
   password: z.string().min(6, 'Le mot de passe doit contenir au moins 6 caractères'),
 });
 
+function getNetworkErrorMessage(): string {
+  if (!isSupabaseConfigured) {
+    return 'Configuration Supabase manquante. Ajoutez VITE_SUPABASE_URL et VITE_SUPABASE_ANON_KEY (ou VITE_SUPABASE_PUBLISHABLE_KEY) dans le fichier .env à la racine, puis redémarrez le serveur (npm run dev).';
+  }
+  return 'Impossible de joindre Supabase. Vérifiez votre connexion internet et que le projet n\'est pas en pause : supabase.com/dashboard → votre projet → Restore project.';
+}
+
 export default function Auth() {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [email, setEmail] = useState('');
@@ -21,7 +29,7 @@ export default function Auth() {
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
 
-  const { user, signIn, signUp } = useAuth();
+  const { user, signIn, signUp, resendConfirmation } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -56,8 +64,21 @@ export default function Auth() {
       if (mode === 'login') {
         const { error } = await signIn(email, password);
         if (error) {
-          if (error.message.includes('Invalid login credentials')) {
-            toast.error('Email ou mot de passe incorrect');
+          if (error.message.includes('Email not confirmed')) {
+            const { error: resendError } = await resendConfirmation(email);
+            if (resendError && !resendError.message.toLowerCase().includes('rate limit')) {
+              toast.error(`Votre email n'est pas confirmé et le renvoi a échoué: ${resendError.message}`);
+            } else {
+              toast.error(
+                "Votre email n'est pas encore confirmé. Un nouveau lien de confirmation vient d'être envoyé (vérifiez aussi les spams)."
+              );
+            }
+          } else if (error.message.includes('Invalid login credentials')) {
+            toast.error(
+              'Email ou mot de passe incorrect. Si vous venez de créer le compte, vérifiez votre boîte mail (et les spams) et cliquez sur le lien de confirmation avant de vous connecter.'
+            );
+          } else if (error.message === 'Failed to fetch' || error.message.includes('fetch')) {
+            toast.error(getNetworkErrorMessage());
           } else {
             toast.error(error.message);
           }
@@ -65,16 +86,38 @@ export default function Auth() {
           toast.success('Connexion réussie !');
         }
       } else {
-        const { error } = await signUp(email, password);
+        const { error, needsEmailConfirmation } = await signUp(email, password);
         if (error) {
           if (error.message.includes('already registered')) {
             toast.error('Cet email est déjà utilisé');
+          } else if (error.message === 'Failed to fetch' || error.message.includes('fetch')) {
+            toast.error(getNetworkErrorMessage());
           } else {
             toast.error(error.message);
           }
         } else {
-          toast.success('Compte créé avec succès !');
+          if (needsEmailConfirmation) {
+            const { error: resendError } = await resendConfirmation(email);
+            if (resendError && !resendError.message.toLowerCase().includes('rate limit')) {
+              toast.error(
+                `Compte créé mais le renvoi de l'email de confirmation a échoué: ${resendError.message}`
+              );
+            } else {
+              toast.success(
+                'Compte créé ! Un email de confirmation a été envoyé (et renvoyé). Vérifiez votre boîte de réception et les spams.'
+              );
+            }
+          } else {
+            toast.success('Compte créé et connecté !');
+          }
         }
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Erreur inattendue';
+      if (message === 'Failed to fetch' || message.includes('fetch')) {
+        toast.error(getNetworkErrorMessage());
+      } else {
+        toast.error(message);
       }
     } finally {
       setLoading(false);
@@ -104,14 +147,7 @@ export default function Auth() {
         </div>
 
         <div className="flex items-center gap-4">
-          <div className="flex -space-x-3">
-            {[...Array(4)].map((_, i) => (
-              <div
-                key={i}
-                className="w-10 h-10 rounded-full border-2 border-primary bg-primary-foreground/20"
-              />
-            ))}
-          </div>
+          
           <p className="text-sm text-primary-foreground/70">
             Rejoignez des milliers d'utilisateurs
           </p>

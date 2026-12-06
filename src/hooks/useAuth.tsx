@@ -2,12 +2,23 @@ import { useState, useEffect, createContext, useContext, ReactNode } from 'react
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 
+const configuredSiteUrl = import.meta.env.VITE_SITE_URL;
+
+function getAuthRedirectUrl(): string {
+  const siteUrl = typeof configuredSiteUrl === 'string' ? configuredSiteUrl.trim() : '';
+  if (siteUrl) {
+    return siteUrl.endsWith('/') ? siteUrl : `${siteUrl}/`;
+  }
+  return `${window.location.origin}/`;
+}
+
 interface AuthContextType {
   user: User | null;
   session: Session | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
-  signUp: (email: string, password: string) => Promise<{ error: Error | null }>;
+  signUp: (email: string, password: string) => Promise<{ error: Error | null; needsEmailConfirmation: boolean }>;
+  resendConfirmation: (email: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
 }
 
@@ -45,10 +56,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signUp = async (email: string, password: string) => {
-    const redirectUrl = `${window.location.origin}/`;
-    const { error } = await supabase.auth.signUp({
+    const redirectUrl = getAuthRedirectUrl();
+    const { data, error } = await supabase.auth.signUp({
       email,
       password,
+      options: {
+        emailRedirectTo: redirectUrl,
+      },
+    });
+    const needsEmailConfirmation = !error && !data.session;
+    return { error, needsEmailConfirmation };
+  };
+
+  const resendConfirmation = async (email: string) => {
+    const redirectUrl = getAuthRedirectUrl();
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email,
       options: {
         emailRedirectTo: redirectUrl,
       },
@@ -61,7 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, signIn, signUp, signOut }}>
+    <AuthContext.Provider value={{ user, session, loading, signIn, signUp, resendConfirmation, signOut }}>
       {children}
     </AuthContext.Provider>
   );
